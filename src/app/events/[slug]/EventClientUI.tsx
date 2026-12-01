@@ -729,7 +729,10 @@ export default function EventClientUI({
                   width={1200}
                   height={675}
                   className="w-full h-auto object-cover lg:max-h-[42vh]"
-                  priority
+                  // The poster is the page's largest paint. Since Next 16, `preload` no longer raises
+                  // fetch priority on its own, so the poster queued behind scripts and the logo.
+                  preload
+                  fetchPriority="high"
                   unoptimized={true}
                   onError={() => {
                     if (currentImageSrc !== fallbackImage) {
