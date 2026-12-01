@@ -1,6 +1,7 @@
 import { fetchHomePageData } from "@/lib/home/fetchHomePageData";
 import { HomePageClient } from "@/lib/home/HomePageClient";
 import { Suspense } from "react";
+import { pickGuestLandingEvents } from "@/lib/home/guestEvents";
 
 // Dates in the saved page go stale at midnight. The rebuild reuses the cached events, so it adds no event reads.
 export const revalidate = 86400;
@@ -17,7 +18,7 @@ export default async function Home() {
   // Wrapped in Suspense so Next.js can safely generate a 100% Static Page
   return (
     <Suspense fallback={<div className="min-h-screen bg-white" />}>
-      <HomePageClient {...data} allEvents={upcomingEvents} />
+      <HomePageClient {...data} allEvents={pickGuestLandingEvents(upcomingEvents)} />
     </Suspense>
   );
 }

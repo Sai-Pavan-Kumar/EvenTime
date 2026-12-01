@@ -111,7 +111,7 @@ export function HomePageClient(props: HomePageClientProps) {
 
   // Local copies of events
   const [liveAllEvents, setLiveAllEvents] = useState(allEvents);
-  // The first page carries upcoming events only; filters and past dates need the rest.
+  // The first page carries the landing's events only; everything else needs the rest.
   const [hasFullEventList, setHasFullEventList] = useState(false);
   const [liveFeaturedEvents, setLiveFeaturedEvents] = useState(featuredEvents);
   const [liveCollegeEvents, setLiveCollegeEvents] = useState<Partial<EventRow>[]>(() => getLocalCampusEvents());
@@ -244,6 +244,7 @@ export function HomePageClient(props: HomePageClientProps) {
           const data = await res.json();
           if (data?.allEvents && Array.isArray(data.allEvents) && data.allEvents.length > 0) {
             setLiveAllEvents(data.allEvents);
+            setHasFullEventList(true);
             if (data.featuredEvents) setLiveFeaturedEvents(data.featuredEvents);
             lastSync = Date.now();
           }
@@ -403,23 +404,6 @@ export function HomePageClient(props: HomePageClientProps) {
   const hasGoals = (profile?.goals?.length ?? 0) > 0;
   const showFeedPills = Boolean((user || profile) && profile && noFiltersActive);
 
-  useEffect(() => {
-    if (noFiltersActive || hasFullEventList) return;
-    let cancelled = false;
-    fetch('/api/buffet')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && Array.isArray(data?.allEvents) && data.allEvents.length > 0) setLiveAllEvents(data.allEvents);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setHasFullEventList(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [noFiltersActive, hasFullEventList]);
-
   let filteredAllEvents = liveAllEvents || [];
 
   if (!noFiltersActive) {
@@ -459,6 +443,25 @@ export function HomePageClient(props: HomePageClientProps) {
       (parseEventDateString(a.date_string || "")?.getTime() ?? Infinity) - (parseEventDateString(b.date_string || "")?.getTime() ?? Infinity)),
     [allUpcomingEvents]
   );
+
+  // The first page carries only what the logged-out landing shows. The feed, filters and the
+  // city view need every event, so they load the CDN-cached buffet and show the skeleton meanwhile.
+  useEffect(() => {
+    if (showGuestLanding || hasFullEventList) return;
+    let cancelled = false;
+    fetch('/api/buffet')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.allEvents) && data.allEvents.length > 0) setLiveAllEvents(data.allEvents);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setHasFullEventList(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showGuestLanding, hasFullEventList]);
 
   const gridSource = !noFiltersActive
     ? filteredAllEvents
@@ -643,7 +646,11 @@ export function HomePageClient(props: HomePageClientProps) {
               <h2 className="text-2xl font-heading font-black text-slate-900 flex items-center gap-2">
                 <Building2 className="w-6 h-6 text-brand-primary" /> Explore by City
               </h2>
-              <CityGrid events={liveAllEvents || []} />
+              {hasFullEventList ? (
+                <CityGrid events={liveAllEvents || []} />
+              ) : (
+                <div className="h-96 bg-slate-100/80 rounded-2xl animate-pulse" />
+              )}
             </div>
           ) : (
             <>
@@ -667,7 +674,7 @@ export function HomePageClient(props: HomePageClientProps) {
                         ? 'Around You'
                         : 'Your Campus'}
                     </h2>
-                    <span className="text-xs sm:text-sm font-bold text-slate-600">
+                    <span className={`text-xs sm:text-sm font-bold text-slate-600 ${hasFullEventList ? "" : "invisible"}`}>
                       {date
                         ? `${filteredAllEvents.length} ${filteredAllEvents.length === 1 ? 'event' : 'events'}`
                         : (!user && !profile)
@@ -800,7 +807,7 @@ export function HomePageClient(props: HomePageClientProps) {
               })()}
 
               <div className="w-full">
-                {isAuthLoading && !profile ? (
+                {(isAuthLoading && !profile) || !hasFullEventList ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pt-4">
                     {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                       <div key={n} className="h-96 bg-slate-100/80 rounded-2xl animate-pulse" />
