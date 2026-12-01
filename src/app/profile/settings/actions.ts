@@ -2,7 +2,9 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { eventInterestTag } from "@/lib/events/interestedAvatars";
+import { curatorTag } from "@/app/[username]/curatorData";
 import { CITIES } from "@/lib/constants/cities";
 
 export async function updateProfileSettings(formData: FormData) {
@@ -14,7 +16,7 @@ export async function updateProfileSettings(formData: FormData) {
   }
 
   // Fetch profile to check if user is admin and current score
-  const { data: profile } = await supabase.from('profiles').select('user_type, role').eq('id', user.id).single();
+  const { data: profile } = await supabase.from('profiles').select('user_type, role, username').eq('id', user.id).single();
   // Only role: users can edit their own user_type, and database triggers protect role alone.
   const isAdmin = profile?.role === 'admin';
 
@@ -111,6 +113,9 @@ export async function updateProfileSettings(formData: FormData) {
   revalidatePath("/profile");
   revalidatePath("/profile/settings");
   revalidatePath("/leaderboard");
+  // The public profile is cached: clear the old name (now gone), the new one (may hold a cached
+  // 404) and the id link, so the change shows at once.
+  [profile?.username, username, user.id].forEach((key) => key && updateTag(curatorTag(key)));
 
   return { success: true };
 }
@@ -126,9 +131,23 @@ export async function deleteAccountAction() {
   try {
     const adminClient = createAdminClient();
 
+    const { data: deletedProfile } = await adminClient
+      .from("profiles")
+      .select("username")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    // Read before deleting: the interest caches have no timer, so a deleted user's face would stay
+    // on these events until someone else tapped. Each one is cleared after the rows are gone.
+    const { data: interestRows } = await adminClient
+      .from("interested_events")
+      .select("event_id")
+      .eq("user_id", user.id);
+
     // Clean up user specific references to prevent any foreign key issues
     await adminClient.from("saved_events").delete().eq("user_id", user.id);
     await adminClient.from("interested_events").delete().eq("user_id", user.id);
+    (interestRows || []).forEach((row) => updateTag(eventInterestTag(row.event_id)));
     await adminClient.from("registered_events").delete().eq("user_id", user.id);
     await adminClient.from("platform_feedback").delete().eq("user_id", user.id);
     await adminClient.from("events").update({ creator_id: null }).eq("creator_id", user.id);
@@ -142,6 +161,8 @@ export async function deleteAccountAction() {
     }
 
     revalidatePath("/", "layout");
+    // The public profile is cached by name and by id; a deleted person must vanish at once.
+    [deletedProfile?.username, user.id].forEach((key) => key && updateTag(curatorTag(key)));
     return { success: true };
   } catch (err: any) {
     console.error("deleteAccountAction unexpected error:", err);

@@ -1,4 +1,3 @@
-import { createClient } from "@/lib/supabase/server";
 import { Navbar } from "@/components/layout/Navbar";
 import { CuratorEventsTabs } from "@/components/shared/CuratorEventsTabs";
 import Image from "next/image";
@@ -7,6 +6,7 @@ import NotFound from "../not-found";
 import { BrandAvatar } from "@/components/ui/BrandAvatar";
 import { CuratorLevelBadge } from "@/components/ui/CuratorLevelBadge";
 import { getCuratorLevel } from "@/lib/profile/curatorLevel";
+import { getCachedCurator, getCachedCuratorStats } from "./curatorData";
 
 export async function generateMetadata({
   params,
@@ -14,28 +14,13 @@ export async function generateMetadata({
   params: Promise<{ username: string }>;
 }): Promise<Metadata> {
   const { username } = await params;
-  const supabase = await createClient();
-  const decodedUsername = decodeURIComponent(username);
-  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const isUuid = UUID_REGEX.test(decodedUsername);
-
-  const curatorQuery = supabase.from("profiles").select("id, full_name, username, avatar_url, et_score");
-  // Only a regex-checked UUID is spliced into the .or() string; free-text usernames go through
-  // .eq() so a URL like /x,role.eq.admin cannot add its own filter clauses.
-  const { data: curator } = await (isUuid
-    ? curatorQuery.or(`username.eq.${decodedUsername},id.eq.${decodedUsername}`)
-    : curatorQuery.eq("username", decodedUsername)
-  ).maybeSingle();
+  const curator = await getCachedCurator(decodeURIComponent(username));
 
   if (!curator) return { title: "Page Not Found | EvenTime", robots: { index: false, follow: true } };
 
-  const { data: scoreRow } = await supabase
-    .from("leaderboard_view")
-    .select("et_score")
-    .eq("user_id", curator.id)
-    .maybeSingle();
+  const { leaderboardScore } = await getCachedCuratorStats(curator.id);
 
-  const score = scoreRow?.et_score ?? curator.et_score ?? 100;
+  const score = leaderboardScore ?? curator.et_score ?? 100;
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://eventime.thesurfboard.in";
   const ogUrl = new URL(`${baseUrl}/api/og/leaderboard`);
   ogUrl.searchParams.set("name", curator.full_name || "Curator");
@@ -61,28 +46,17 @@ export async function generateMetadata({
   };
 }
 
-export const dynamic = "force-dynamic";
+// Cached per profile; settings saves and account deletion clear it early (see curatorData.ts).
+export const revalidate = 600;
+
+// Empty on purpose: each profile is built on its first visit, then served from the cache.
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function CuratorPage({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
-  const supabase = await createClient();
-
-  // NEW: Get current logged-in user to handle follow logic
-  const { data: { user: currentUser } } = await supabase.auth.getUser();
-
-  const PROFILE_FIELDS = "id, full_name, username, college, avatar_url, et_score";
-  // AFTER - one query (Checks username or ID in a single round trip)
-  const decodedUsername = decodeURIComponent(username);
-  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const isUuid = UUID_REGEX.test(decodedUsername);
-
-  const curatorQuery = supabase.from("profiles").select(PROFILE_FIELDS);
-  // Only a regex-checked UUID is spliced into the .or() string; free-text usernames go through
-  // .eq() so a URL like /x,role.eq.admin cannot add its own filter clauses.
-  const { data: curator } = await (isUuid
-    ? curatorQuery.or(`username.eq.${decodedUsername},id.eq.${decodedUsername}`)
-    : curatorQuery.eq("username", decodedUsername)
-  ).maybeSingle();
+  const curator = await getCachedCurator(decodeURIComponent(username));
 
   // notFound() here reached the browser as an empty shell that only drew the 404 after all JS
   // loaded (~10s on Slow 3G). Rendering the same 404 UI directly keeps it server-rendered;
@@ -91,53 +65,10 @@ export default async function CuratorPage({ params }: { params: Promise<{ userna
     return <NotFound />;
   }
 
-  // Fix: Running the remaining dependent queries in parallel using Promise.all
-   const sixMonthsAgo = new Date();
-  sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-  const sixMonthsAgoStr = sixMonthsAgo.toISOString().substring(0, 10);
-
-   const [
-    { count: totalEventCount },
-    { data: allTimeSavesData },
-    { data: events },
-    { data: appSettings },
-    { data: leaderboardRow }
-  ] = await Promise.all([
-    // 1a. True lifetime count — never filtered by date
-    supabase
-      .from("events")
-      .select("id", { count: "exact", head: true })
-      .eq("creator_id", curator.id)
-      .eq("status", "approved"),
-
-    // 1a2. Lifetime saves — never filtered by date
-    supabase
-      .from("events")
-      .select("saved_count")
-      .eq("creator_id", curator.id)
-      .eq("status", "approved"),
-
-    // 1b. Fetch Curator's Approved Events from the last 6 months only (for display)
-    supabase
-      .from("events")
-      .select("id, slug, title, category, date_string, end_date_string, location, city, poster_url, organizer_name, is_free, target_audience, saved_count")
-      .eq("creator_id", curator.id)
-      .eq("status", "approved")
-      .gte("date_string", sixMonthsAgoStr)
-      .or("college_only.is.null,college_only.eq.false")
-      .order("created_at", { ascending: true }),
-
-    // 2. Check if leaderboard / ET Score is enabled platform-wide
-    supabase.from("app_settings").select("leaderboard_enabled").eq("id", 1).maybeSingle(),
-
-    // 3. Live ET Score — same source the leaderboard page uses, so numbers always match
-    supabase.from("leaderboard_view").select("et_score").eq("user_id", curator.id).maybeSingle()
-  ]);
-  // Dynamic ga events anni thirigi saves count ni sum chesthundi
-  const impactSaves = allTimeSavesData?.reduce((acc, ev) => acc + ((ev as any).saved_count || 0), 0) || 0;
-  const leaderboardEnabled = appSettings?.leaderboard_enabled ?? true;
-  const etScore = leaderboardRow?.et_score ?? curator.et_score ?? 100;
-  const eventCount = totalEventCount || 0;
+  const { eventCount, impactSaves, events, leaderboardEnabled: leaderboardSetting, leaderboardScore } =
+    await getCachedCuratorStats(curator.id);
+  const leaderboardEnabled = leaderboardSetting ?? true;
+  const etScore = leaderboardScore ?? curator.et_score ?? 100;
   const level = getCuratorLevel(eventCount);
 
   return (
@@ -165,7 +96,7 @@ export default async function CuratorPage({ params }: { params: Promise<{ userna
                 <span className="text-xl font-black text-slate-900">{eventCount}</span>
               </div>
               
-              {appSettings?.leaderboard_enabled && (
+              {leaderboardSetting && (
                 <div className="bg-surface-base px-5 py-3 rounded-2xl flex flex-col">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Saves</span>
                   <span className="text-xl font-black text-slate-900">{impactSaves}</span>

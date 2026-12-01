@@ -494,7 +494,7 @@ export default function EventClientUI({
         if (error) throw new Error(error.message || JSON.stringify(error));
         toast.info("Removed from interested.");
       }
-      // Best effort: the tap is already saved, and the cache corrects itself within a minute anyway.
+      // Best effort: the tap is already saved, and the interest cache has no timer, so a failed refresh shows the old count until the next tap on this event.
       refreshEventInterest(safeId).catch(() => {});
     } catch (error: any) {
       console.error("Failed to update interest status:", error.message || error);

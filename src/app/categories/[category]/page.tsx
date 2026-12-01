@@ -1,8 +1,7 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { Navbar } from "@/components/layout/Navbar";
-import { EventGrid } from "@/lib/home/EventGrid";
+import { CategoryEvents } from "./CategoryEvents";
 import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { categoriesList } from "@/features/create-event/constants";
@@ -31,9 +30,13 @@ export async function generateMetadata({
   };
 }
 
-import { cookies } from "next/headers";
-
+// Cached for every visitor: the logged-in extras load in the browser (see CategoryEvents).
 export const revalidate = 600;
+
+// Empty on purpose: each category page is built on its first visit, then served from the cache.
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function CategoryPage({
   params,
@@ -79,47 +82,7 @@ export default async function CategoryPage({
     { tags: ["events"], revalidate: 600 } // 10 minutes
   );
 
-  // Fast check: Only query Supabase auth if session cookie is present
-  const cookieStore = await cookies();
-  const hasAuthCookie = cookieStore.getAll().some(c => c.name.includes("-auth-token"));
-
-  let user = null;
-  let profile: { user_type: string | null; college_id: string | null } | null = null;
-  let supabaseServer = null;
-
-  if (hasAuthCookie) {
-    supabaseServer = await createClient();
-    const { data: authData } = await supabaseServer.auth.getUser();
-    user = authData.user;
-    if (user) {
-      const { data: prof } = await supabaseServer.from("profiles").select("user_type, college_id").eq("id", user.id).single();
-      profile = prof;
-    }
-  }
-
   const publicEvents = await getCachedPublicCategoryEvents();
-
-  // Tiny, uncached, bounded-to-1-user query for their own extra visible events
-  let personalEvents: any[] = [];
-  if (user && supabaseServer) {
-    let extraFilter = `creator_id.eq.${user.id}`;
-    if (profile?.user_type === "student" && profile?.college_id) {
-      extraFilter += `,college_id.eq.${profile.college_id}`;
-    }
-    const { data } = await supabaseServer
-      .from("events")
-      .select(CATEGORY_FIELDS)
-      .eq("status", "approved")
-      .ilike("category", matchedCategory)
-      .or(extraFilter)
-      .order("date_string", { ascending: true })
-      .limit(50);
-    personalEvents = data || [];
-  }
-
-  const eventMap = new Map();
-  [...publicEvents, ...personalEvents].forEach((e: any) => eventMap.set(e.id, e));
-  const events = Array.from(eventMap.values());
 
   return (
     <main className="min-h-screen bg-surface-base">
@@ -134,13 +97,7 @@ export default async function CategoryPage({
           </p>
         </div>
 
-        {events && events.length > 0 ? (
-          <EventGrid events={events} gridClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" />
-        ) : (
-          <div className="py-20 text-center bg-white rounded-[32px] border border-dashed border-slate-200">
-            <p className="text-slate-400 font-bold uppercase tracking-widest text-xs">No events found in this category</p>
-          </div>
-        )}
+        <CategoryEvents publicEvents={publicEvents} category={matchedCategory} fields={CATEGORY_FIELDS} />
       </div>
     </main>
   );

@@ -1,17 +1,13 @@
-import Link from "next/link";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { Navbar } from "@/components/layout/Navbar";
-import { LoadMoreGrid } from "@/components/shared/LoadMoreGrid";
 import { getCityConfig } from "@/lib/city-config";
 import { CITIES } from "@/lib/constants/cities";
-import { MapPin } from "@/components/icons";
 import { toJsonLd } from "@/lib/utils";
 import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { ONLINE_CITY, PUBLIC_AUDIENCE_FILTER, cityLabel, localDateString, resolveCity, shortDate, upcomingFilter } from "../cityEvents";
-import { CityHero } from "./CityHero";
+import { ONLINE_CITY, PUBLIC_AUDIENCE_FILTER, cityLabel, localDateString, resolveCity, upcomingFilter } from "../cityEvents";
+import { CityEventsView } from "./CityEventsView";
 
 const SOON_DAYS = 7;
 
@@ -47,9 +43,13 @@ export async function generateMetadata({
   };
 }
 
-import { cookies } from "next/headers";
-
+// Cached for every visitor: the logged-in extras load in the browser (see CityEventsView).
 export const revalidate = 600;
+
+// Empty on purpose: each city page is built on its first visit, then served from the cache.
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function CityPage({
   params,
@@ -93,74 +93,13 @@ export default async function CityPage({
     { tags: ["events"], revalidate: 600 } // 10 minutes
   );
 
-  // Fast check: Only query Supabase auth if session cookie is present
-  const cookieStore = await cookies();
-  const hasAuthCookie = cookieStore.getAll().some(c => c.name.includes("-auth-token"));
+  // Not caught: the page is cached now, and a failed rebuild keeps serving the last good copy
+  // instead of storing a "could not load" page for everyone. A first visit that fails shows error.tsx.
+  const publicEvents = await getCachedPublicCityEvents();
 
-  let user = null;
-  let profile: { user_type: string | null; college_id: string | null } | null = null;
-  let supabaseServer = null;
-
-  if (hasAuthCookie) {
-    supabaseServer = await createClient();
-    const { data: authData } = await supabaseServer.auth.getUser();
-    user = authData.user;
-    if (user) {
-      const { data: prof } = await supabaseServer.from("profiles").select("user_type, college_id").eq("id", user.id).single();
-      profile = prof;
-    }
-  }
-
-  let loadFailed = false;
-  const publicEvents: any[] = await getCachedPublicCityEvents().catch((err) => {
-    console.warn("[CityPage] Could not load events:", err);
-    loadFailed = true;
-    return [];
-  });
-
-  // 3. UNCACHED but tiny: only this user's own extra visible events
-  let personalEvents: any[] = [];
-  if (user) {
-    let extraFilter = `creator_id.eq.${user.id}`;
-    if (profile?.user_type === "student" && profile?.college_id) {
-      extraFilter += `,college_id.eq.${profile.college_id}`;
-    }
-    const { data } = await supabaseServer!
-      .from("events")
-      .select(EVENT_FIELDS)
-      .eq("status", "approved")
-      .ilike("city", resolved)
-      .or(upcomingFilter(today))
-      .or(extraFilter)
-      .order("date_string", { ascending: true })
-      .limit(50);
-    personalEvents = data || [];
-  }
-
-  // 4. Merge, de-duplicate by id
-  const eventMap = new Map();
-  [...publicEvents, ...personalEvents].forEach((e: any) => eventMap.set(e.id, e));
-  const events = Array.from(eventMap.values()).sort((a, b) => a.date_string.localeCompare(b.date_string));
-
-  // Running events started before today, so they naturally land in "soon"
   const soonLimit = new Date();
   soonLimit.setDate(soonLimit.getDate() + SOON_DAYS);
   const soonDate = localDateString(soonLimit);
-  const soonEvents = events.filter((e) => e.date_string <= soonDate);
-  const laterEvents = events.filter((e) => e.date_string > soonDate);
-  const eventGroups = [
-    { title: `Next ${SOON_DAYS} days`, events: soonEvents },
-    { title: "Later", events: laterEvents },
-  ].filter((group) => group.events.length > 0);
-
-  const nextDate = events[0]?.date_string;
-  const heroStats = nextDate
-    ? {
-        upcoming: events.length,
-        next: nextDate < today ? "Now" : nextDate === today ? "Today" : shortDate(nextDate),
-        free: events.filter((e) => e.is_free).length,
-      }
-    : null;
   const hostHref = `/events/new?city=${encodeURIComponent(resolved)}`;
   const hostLabel = isOnline ? "Host an online event" : `Host An Event in ${cityName}`;
 
@@ -170,7 +109,7 @@ export default async function CityPage({
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    itemListElement: (events || []).slice(0, 20).map((ev, i) => ({
+    itemListElement: publicEvents.slice(0, 20).map((ev, i) => ({
       "@type": "ListItem",
       position: i + 1,
       item: {
@@ -198,47 +137,20 @@ export default async function CityPage({
       />
       <Navbar />
       
-      <CityHero heading={heading} cityImage={cityConfig?.backgroundImage} hostHref={hostHref} hostLabel={hostLabel} stats={heroStats} />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        {loadFailed ? (
-          <div role="alert" className="py-20 flex flex-col items-center text-center bg-white rounded-[32px] border border-slate-200 shadow-sm">
-            <h3 className="text-slate-900 font-bold text-lg font-heading">Could not load events</h3>
-            <p className="text-slate-500 font-medium text-sm mt-2">Check your connection and try again.</p>
-            <a href={`/cities/${city}`} className="mt-6 inline-flex items-center min-h-11 px-6 bg-brand-primary text-white font-bold rounded-xl text-sm active:scale-95 transition-transform">
-              Try again
-            </a>
-          </div>
-        ) : events.length > 0 ? (
-          <div className="space-y-12">
-            {eventGroups.map((group) => (
-              <section key={group.title}>
-                <h2 className="mb-6 flex items-baseline gap-2 text-2xl md:text-3xl font-black text-slate-900 font-heading tracking-tight">
-                  {group.title}
-                  <span className="text-base font-bold text-slate-500">{group.events.length}</span>
-                </h2>
-                <LoadMoreGrid events={group.events} gridClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" />
-              </section>
-            ))}
-          </div>
-        ) : (
-          <div className="py-20 flex flex-col items-center justify-center text-center bg-white rounded-[32px] border border-dashed border-slate-200 shadow-sm">
-            <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-4">
-              <MapPin className="w-6 h-6 text-slate-300" />
-            </div>
-            <h3 className="text-slate-900 font-bold text-lg font-heading">No Upcoming Events</h3>
-            <p className="text-slate-500 font-medium text-sm mt-2 max-w-sm">
-              There are no upcoming {isOnline ? "online events" : `events in ${cityName}`} right now. Check back soon or host the first one!
-            </p>
-            <Link
-              href={hostHref}
-              className="mt-6 px-6 py-3 bg-brand-primary text-white font-bold rounded-xl hover:bg-brand-primary/90 transition-all text-sm shadow-sm active:scale-95 flex items-center gap-2"
-            >
-              {hostLabel}
-            </Link>
-          </div>
-        )}
-      </div>
+      <CityEventsView
+        publicEvents={publicEvents}
+        city={resolved}
+        cityName={cityName}
+        isOnline={isOnline}
+        heading={heading}
+        cityImage={cityConfig?.backgroundImage}
+        hostHref={hostHref}
+        hostLabel={hostLabel}
+        fields={EVENT_FIELDS}
+        today={today}
+        soonDate={soonDate}
+        soonDays={SOON_DAYS}
+      />
     </main>
   );
 }

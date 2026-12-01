@@ -33,26 +33,6 @@ export async function proxy(request: NextRequest) {
   });
   response.headers.set('Content-Security-Policy', contentSecurityPolicyHeaderValue);
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        get(name: string) {
-          return request.cookies.get(name)?.value;
-        },
-        set(name: string, value: string, options: CookieOptions) {
-          request.cookies.set({ name, value, ...options, ...COOKIE_OPTIONS });
-          response.cookies.set({ name, value, ...options, ...COOKIE_OPTIONS });
-        },
-        remove(name: string, options: CookieOptions) {
-          request.cookies.set({ name, value: "", ...options, ...COOKIE_OPTIONS });
-          response.cookies.set({ name, value: "", ...options, ...COOKIE_OPTIONS });
-        },
-      },
-    }
-  );
-
   const isProtected =
     request.nextUrl.pathname.startsWith('/events/new') ||
     request.nextUrl.pathname.endsWith('/edit') ||
@@ -67,6 +47,27 @@ export async function proxy(request: NextRequest) {
     let user = null;
 
     if (hasAuthCookie) {
+      // Built only here: most requests are public pages that never touch auth, and every
+      // proxy run is billed CPU on Vercel.
+      const supabase = createServerClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        {
+          cookies: {
+            get(name: string) {
+              return request.cookies.get(name)?.value;
+            },
+            set(name: string, value: string, options: CookieOptions) {
+              request.cookies.set({ name, value, ...options, ...COOKIE_OPTIONS });
+              response.cookies.set({ name, value, ...options, ...COOKIE_OPTIONS });
+            },
+            remove(name: string, options: CookieOptions) {
+              request.cookies.set({ name, value: "", ...options, ...COOKIE_OPTIONS });
+              response.cookies.set({ name, value: "", ...options, ...COOKIE_OPTIONS });
+            },
+          },
+        }
+      );
       const { data } = await supabase.auth.getUser();
       user = data.user;
     }
@@ -101,7 +102,9 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: '/((?!api|_next/static|_next/image|favicon.ico).*)',
+      // Files from /public and the PostHog proxy (/ingest) need no CSP or auth, yet each one used to
+      // run (and bill) the proxy: one page view loads a dozen images, fonts and analytics pings.
+      source: '/((?!api|ingest/|_next/static|_next/image|favicon.ico|.*\\.(?:webp|png|jpe?g|gif|svg|ico|avif|woff2?|ttf|otf|mp4|txt|xml|json|webmanifest|js)$).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },
