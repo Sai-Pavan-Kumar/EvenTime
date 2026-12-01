@@ -1,27 +1,11 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import type { EventRow } from "@/types";
+import { fetchAllPages } from "@/lib/supabase/fetchAllPages";
 
 // Past events stay in the database (curator profiles and event links still read them); the feed and
 // calendar only carry the last two weeks, so the list stays small and under Supabase's row cap.
 const PAST_DAYS_SHOWN = 14;
-
-// Supabase returns at most 1,000 rows per request and drops the rest without an error. Reading in
-// pages means a busy month can never silently push the furthest upcoming events off the list.
-const SUPABASE_PAGE_SIZE = 1000;
-
-type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
-
-async function fetchAllPages<T>(fetchPage: (from: number, to: number) => PageResult<T>): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += SUPABASE_PAGE_SIZE) {
-    const { data, error } = await fetchPage(from, from + SUPABASE_PAGE_SIZE - 1);
-    // Throwing keeps the last good cached list instead of caching an empty one.
-    if (error) throw new Error(`Home events read failed: ${error.message}`);
-    rows.push(...(data || []));
-    if (!data || data.length < SUPABASE_PAGE_SIZE) return rows;
-  }
-}
 
 export async function fetchHomePageData() {
   // Use anon client so it's fully static and doesn't rely on cookies or auth headers

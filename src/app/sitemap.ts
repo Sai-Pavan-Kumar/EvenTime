@@ -1,5 +1,6 @@
 import { MetadataRoute } from "next";
 import { createClient } from "@supabase/supabase-js";
+import { fetchAllPages } from "@/lib/supabase/fetchAllPages";
 
 // Read by crawlers only, and every row here is public. Reading cookies made it run a function on
 // each bot visit; as a guest it is cached and rebuilt at most once an hour.
@@ -14,13 +15,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   );
 
   // Fetch all approved events along with their category and city
-  const { data: events } = await supabase
-    .from("events")
-    .select("slug, created_at, category, city")
-    .eq("status", "approved")
-    .or("college_only.is.null,college_only.eq.false");
-
-  const activeEvents = events || [];
+  // Paged: a single read stops at Supabase's 1,000-row cap, which hid the newest events from Google.
+  const activeEvents = await fetchAllPages<{ slug: string; created_at: string | null; category: string | null; city: string | null }>(
+    (from, to) =>
+      supabase
+        .from("events")
+        .select("slug, created_at, category, city")
+        .eq("status", "approved")
+        .or("college_only.is.null,college_only.eq.false")
+        .order("id", { ascending: true })
+        .range(from, to)
+  );
 
   // 1. Generate Event URLs
   const eventUrls = activeEvents.map((event) => ({
