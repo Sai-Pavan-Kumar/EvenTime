@@ -5,7 +5,7 @@
   import { Bookmark, Calendar, Share2, Check, X, IndianRupee, MapPin } from "@/components/icons";
   import { CardInterestFaces, useInterestSummary } from "./CardInterestFaces";
   import { toast } from "sonner";
-  import { useState, useEffect } from "react";
+  import { useState, useEffect, useSyncExternalStore } from "react";
   import { createPortal } from "react-dom";
   import { createClient } from "@/lib/supabase/client";
   import { format, differenceInCalendarDays } from "date-fns";
@@ -47,6 +47,8 @@
     from?: string; // Source context (e.g. 'curator' or 'admin')
     createdAt?: string;
   }
+
+  const subscribeToNothing = () => () => {};
 
   export function EventCard({
     id,
@@ -256,8 +258,12 @@
     let diffDays: number | null = null;
     let isPastTime = false;
     
+    // Cards are served from cached pages built hours earlier, on a UTC server. A badge worked out
+    // from the server's clock disagreed with the visitor's ("Live Today" vs "Past Event"), React
+    // threw #418 and re-rendered the page in the browser. The badge waits for the visitor's clock.
+    const hasVisitorClock = useSyncExternalStore(subscribeToNothing, () => true, () => false);
     const eventDate = parseEventDateString(date);
-    if (eventDate) {
+    if (eventDate && hasVisitorClock) {
       const today = new Date();
       // Counted to the last day, so a multi-day event stays live on its later days.
       diffDays = differenceInCalendarDays(parseEventDateString(endDateString || "") ?? eventDate, today);
