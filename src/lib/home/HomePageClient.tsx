@@ -29,7 +29,6 @@ export interface HomePageClientProps {
   dynamicLocationChips?: { name: string; value: string; count?: number }[];
   allEventDates: string[];
   featuredEvents: Partial<EventRow>[];
-  platformStats?: { event_count: number; city_count: number; category_count: number; user_count: number };
   displayToday: string;
   leaderboardEnabled?: boolean;
   calendarDates?: string[];
@@ -91,7 +90,6 @@ export function HomePageClient(props: HomePageClientProps) {
     dynamicLocationChips,
     allEventDates,
     featuredEvents,
-    platformStats,
     displayToday
   } = props;
 
@@ -516,7 +514,6 @@ export function HomePageClient(props: HomePageClientProps) {
       <Navbar 
         categoryChips={cascadingCategoryChips} 
         locationChips={cascadingLocationChips} 
-        platformStats={platformStats} 
         leaderboardEnabled={props.leaderboardEnabled}
         calendarDates={props.calendarDates || allEventDates}
       />

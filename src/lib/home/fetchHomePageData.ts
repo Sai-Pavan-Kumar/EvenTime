@@ -29,8 +29,9 @@ export async function fetchHomePageData() {
       oldestShown.setDate(oldestShown.getDate() - PAST_DAYS_SHOWN);
       const oldestShownStr = oldestShown.toISOString().substring(0, 10);
 
-      // Fetch events, stats, settings, and calendar dates in parallel inside the Edge Cache
-      const [eventRows, statsRes, settingsRes, dateRows] = await Promise.all([
+      // Calendar dots come from these same events, so the calendar never marks a day a visitor
+      // cannot open (a separate dates query also counted college-only events).
+      const [eventRows, settingsRes] = await Promise.all([
         fetchAllPages((from, to) =>
           supabaseAnon
             .from("events")
@@ -44,37 +45,23 @@ export async function fetchHomePageData() {
             .order("id", { ascending: true })
             .range(from, to)
         ),
-        supabaseAnon.rpc("get_platform_stats").single(),
         supabaseAnon.from("app_settings").select("leaderboard_enabled").eq("id", 1).maybeSingle(),
-        fetchAllPages<{ date_string: string | null }>((from, to) =>
-          supabaseAnon
-            .from("events")
-            .select("date_string")
-            .eq("status", "approved")
-            .gte("date_string", oldestShownStr)
-            .order("id", { ascending: true })
-            .range(from, to)
-        ),
       ]);
 
       const rawAllEvents = eventRows;
-      const platformStats = (statsRes.data as any) || { event_count: 0, city_count: 0, category_count: 0, user_count: 0 };
       const leaderboardEnabled = settingsRes.data?.leaderboard_enabled ?? true;
-      const calendarDates = Array.from(new Set(dateRows.map((r) => r.date_string).filter(Boolean) as string[]));
-      
+
       return {
         rawAllEvents,
-        platformStats,
         leaderboardEnabled,
-        calendarDates
       };
     },
-    ['global_events_cache_v4'],
+    ['global_events_cache_v5'],
     { tags: ['events', 'settings'], revalidate: false } // Pure on-demand revalidation on event change
   );
 
   // Grab the data instantly from Cache (No DB load)
-  const { rawAllEvents, platformStats, leaderboardEnabled, calendarDates } = await getCachedGlobalData();
+  const { rawAllEvents, leaderboardEnabled } = await getCachedGlobalData();
   const allEvents = rawAllEvents as Partial<EventRow>[];
 
   // Derive dynamic lists from the cached events for filters
@@ -88,9 +75,7 @@ export async function fetchHomePageData() {
     ? [{ name: "Anywhere", value: "" }, ...activeLocations.map(loc => ({ name: loc, value: loc }))]
     : [];
 
-  const allEventDates = calendarDates.length > 0
-    ? calendarDates
-    : Array.from(new Set(allEvents.map(e => e.date_string).filter(Boolean) as string[]));
+  const allEventDates = Array.from(new Set(allEvents.map(e => e.date_string).filter(Boolean) as string[]));
   const featuredEvents = allEvents.filter(e => e.is_featured);
 
   return {
@@ -99,7 +84,6 @@ export async function fetchHomePageData() {
     dynamicLocationChips,
     allEventDates,
     featuredEvents,
-    platformStats,
     leaderboardEnabled,
     calendarDates: allEventDates,
     displayToday: `${todayIST.getDate()} ${todayIST.toLocaleDateString('en-US', { month: 'short' })}`

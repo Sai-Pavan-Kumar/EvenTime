@@ -41,7 +41,6 @@ interface NavbarProps {
   variant?: 'default' | 'centered';
   categoryChips?: ChipType[];
   locationChips?: ChipType[];
-  platformStats?: { event_count: number; city_count: number; category_count: number; user_count: number };
   searchValue?: string;
   onSearchChange?: (val: string) => void;
   leaderboardEnabled?: boolean;
@@ -52,7 +51,6 @@ function NavbarInner({
   variant = 'default', 
   categoryChips = [], 
   locationChips = [], 
-  platformStats,
   searchValue,
   onSearchChange,
   leaderboardEnabled = true,
@@ -590,7 +588,6 @@ export function Navbar({
   variant = 'default', 
   categoryChips, 
   locationChips, 
-  platformStats,
   searchValue,
   onSearchChange,
   leaderboardEnabled,
@@ -602,7 +599,6 @@ export function Navbar({
         variant={variant} 
         categoryChips={categoryChips} 
         locationChips={locationChips} 
-        platformStats={platformStats}
         searchValue={searchValue}
         onSearchChange={onSearchChange}
         leaderboardEnabled={leaderboardEnabled}
