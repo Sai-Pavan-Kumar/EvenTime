@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { LeaderboardClient, LeaderboardCurator, CohortType } from "./LeaderboardClient";
 import type { Metadata } from "next";
 
-export const revalidate = 600;
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Top Curators Leaderboard | EvenTime",
@@ -74,7 +74,7 @@ const getCachedLeaderboardData = unstable_cache(
     };
   },
   ['leaderboard_cached_data'],
-  { tags: ['leaderboard'], revalidate: 600 }
+  { tags: ['leaderboard'], revalidate: 3600 }
 );
 
 export default async function LeaderboardPage() {

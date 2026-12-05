@@ -1,6 +1,7 @@
 import { revalidateTag, revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
+import { EVENTS_FEED_TAG, eventDetailTag, revalidateChangedEvents } from '@/lib/events/eventCacheTags';
 
 function safeCompare(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false;
@@ -38,19 +39,20 @@ export async function POST(request: Request) {
 
     if (shouldFullRevalidate) {
       lastRevalidatedAt = now;
-      // Invalidate global events collection and layout using Next.js 16 standard 'max' cache profile
-      (revalidateTag as any)('events', 'max');
-      revalidatePath('/', 'layout');
+      // Only the shared lists. City, category, event and profile pages are cleared per event below;
+      // clearing the whole layout here let bots rebuild every page after each import.
+      revalidateTag(EVENTS_FEED_TAG, 'max');
       revalidatePath('/', 'page');
       revalidatePath('/search', 'page');
       revalidatePath('/cities', 'page');
       revalidatePath('/api/buffet');
     }
 
-    // If a specific event was updated/inserted, invalidate its granular tag as well
+    // Not debounced: each event in an import touches its own city, category and curator pages.
+    revalidateChangedEvents([payload?.record, payload?.old_record]);
     const modifiedSlug = payload?.record?.slug || payload?.old_record?.slug || payload?.slug;
     if (modifiedSlug) {
-      (revalidateTag as any)(`event_${modifiedSlug}`, 'max');
+      revalidateTag(eventDetailTag(modifiedSlug), 'max');
       revalidatePath(`/events/${modifiedSlug}`, 'page');
     }
 

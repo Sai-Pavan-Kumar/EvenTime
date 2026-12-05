@@ -30,9 +30,6 @@ export async function deleteEventAction(formData: FormData) {
 
   // Bust the homepage/city/category caches so the deleted event disappears immediately
   revalidateTag("events", "events");
-  revalidatePath("/", "layout");
-  revalidatePath("/cities/[city]", "page");
-  revalidatePath("/categories/[category]", "page");
   revalidatePath("/profile");
 
   redirect("/profile");

@@ -47,7 +47,7 @@ export async function generateMetadata({
 }
 
 // Cached per profile; settings saves and account deletion clear it early (see curatorData.ts).
-export const revalidate = 600;
+export const revalidate = 3600;
 
 // Empty on purpose: each profile is built on its first visit, then served from the cache.
 export async function generateStaticParams() {

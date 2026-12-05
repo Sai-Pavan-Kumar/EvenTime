@@ -5,6 +5,7 @@ import { getCityConfig } from "@/lib/city-config";
 import { CITIES } from "@/lib/constants/cities";
 import { toJsonLd } from "@/lib/utils";
 import { unstable_cache } from "next/cache";
+import { cityEventsTag } from "@/lib/events/eventCacheTags";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { ONLINE_CITY, PUBLIC_AUDIENCE_FILTER, cityLabel, localDateString, resolveCity, upcomingFilter } from "../cityEvents";
 import { CityEventsView } from "./CityEventsView";
@@ -90,7 +91,7 @@ export default async function CityPage({
       return data || [];
     },
     [`city_events_${resolved.toLowerCase()}`],
-    { tags: ["events"], revalidate: 600 } // 10 minutes
+    { tags: [cityEventsTag(resolved)], revalidate: 600 } // 10 minutes
   );
 
   // Not caught: the page is cached now, and a failed rebuild keeps serving the last good copy

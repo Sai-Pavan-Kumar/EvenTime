@@ -58,7 +58,6 @@ export async function approveEventAction(formData: FormData) {
   }
   // No score write: leaderboard_view counts approved events live, so the +20 shows up by itself.
 
- revalidatePath("/", "layout"); 
   revalidatePath("/et98");
   revalidatePath("/et98/events");
   revalidateTag("events", "events");
@@ -91,7 +90,6 @@ export async function rejectEventAction(formData: FormData) {
     .update({ status: "rejected", admin_notes: reason || null })
     .eq("id", eventId);
 
- revalidatePath("/", "layout"); 
   revalidatePath("/");
   revalidatePath("/et98");
   revalidateTag("events", "events");
@@ -191,12 +189,9 @@ export async function deleteEventAction(formData: FormData) {
   if (error) throw new Error("Delete failed: " + error.message);
   if (!deleted || deleted.length === 0) throw new Error("Action Blocked: Check Supabase RLS Policies.");
   
-   revalidatePath("/", "layout"); 
   revalidatePath("/");
   revalidatePath("/et98");
   revalidatePath("/et98/events");
-  revalidatePath("/cities/[city]", "page");
-  revalidatePath("/categories/[category]", "page");
   revalidateTag("events", "events");
   return { success: true };
 }
@@ -278,8 +273,6 @@ if (!event) {
      await adminClient.from("events").update({ approved_at: new Date().toISOString() }).eq("id", eventId);
   }
    revalidatePath("/");
-  revalidatePath("/", "layout"); 
-  revalidatePath("/cities/[city]", "page");
   revalidatePath("/et98");
   revalidatePath("/et98/events");
   revalidateTag("events", "events");
@@ -353,7 +346,6 @@ export async function toggleFeaturedAction(formData: FormData) {
     console.error("Toggle featured failed:", error);
     return { error: "Failed to update featured status." };
   }
-   revalidatePath("/", "layout"); 
   revalidatePath("/et98");
   revalidatePath("/");
   revalidateTag("events", "events");

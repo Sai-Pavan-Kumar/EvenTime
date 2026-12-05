@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchPriceOptions } from "@/lib/eventPrice";
 import { getCachedInterestCount, getCachedInterestedAvatars } from "@/lib/events/interestedAvatars";
 import { unstable_cache } from "next/cache";
+import { eventDetailTag } from "@/lib/events/eventCacheTags";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/permissions";
 import EventClientUI from "./EventClientUI";
@@ -34,7 +35,7 @@ const getCachedPublicEvent = (slug: string) =>
       return data;
     },
     ["event_detail", slug],
-    { tags: ["events", `event_${slug}`], revalidate: false }
+    { tags: [eventDetailTag(slug)], revalidate: false }
   )();
 
 // Fallback for draft/pending events visible to curator/admin (service role fetch, 0 cookies)
@@ -54,6 +55,8 @@ const getEvent = cache(async (slug: string) => {
     return cached;
   }
 });
+
+const SIMILAR_EVENTS_REFRESH_SECONDS = 86400;
 
 const getCachedCityEvents = (city: string | null, isVirtual: boolean, currentId: string) =>
   unstable_cache(
@@ -85,7 +88,8 @@ const getCachedCityEvents = (city: string | null, isVirtual: boolean, currentId:
       return data || [];
     },
     ["city_events", city || "virtual", String(isVirtual), currentId],
-    { tags: ["events"], revalidate: false }
+    // Not tied to event changes: that rebuilt all 1,000+ event pages on every edit. A day old is fine for "more events".
+    { revalidate: SIMILAR_EVENTS_REFRESH_SECONDS }
   )();
 
 const getCachedAppBannerSetting = () =>

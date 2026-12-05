@@ -1,10 +1,11 @@
 import { unstable_cache } from "next/cache";
+import { curatorEventsTag } from "@/lib/events/eventCacheTags";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
 // Public profiles read as a guest: every field shown here is granted to anon, so a logged-in
 // visitor saw the same page anyway. Reading without cookies lets the page be cached instead of
 // running a function on every visit (bots crawl these from the sitemap).
-const PROFILE_REFRESH_SECONDS = 600; // Same as /leaderboard, so the two ET Scores stay in step.
+const PROFILE_REFRESH_SECONDS = 3600; // Same as /leaderboard, so the two ET Scores stay in step.
 const PROFILE_FIELDS = "id, full_name, username, college, avatar_url, et_score";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -33,7 +34,7 @@ export const getCachedCurator = (decodedUsername: string) =>
       return data;
     },
     ["curator_profile", decodedUsername],
-    { tags: ["events", "leaderboard", curatorTag(decodedUsername)], revalidate: PROFILE_REFRESH_SECONDS }
+    { tags: ["leaderboard", curatorTag(decodedUsername)], revalidate: PROFILE_REFRESH_SECONDS }
   )();
 
 export const getCachedCuratorStats = (curatorId: string) =>
@@ -87,5 +88,5 @@ export const getCachedCuratorStats = (curatorId: string) =>
       };
     },
     ["curator_stats", curatorId],
-    { tags: ["events", "leaderboard"], revalidate: PROFILE_REFRESH_SECONDS }
+    { tags: ["leaderboard", curatorEventsTag(curatorId)], revalidate: PROFILE_REFRESH_SECONDS }
   )();

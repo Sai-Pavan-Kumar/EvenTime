@@ -207,7 +207,6 @@ export async function submitEventAction(
 
       try {
         revalidateTag("events", "events");
-        revalidatePath("/", "layout");
         revalidatePath("/profile");
       } catch {}
 
@@ -312,7 +311,6 @@ export async function submitEventAction(
 
       try {
         revalidateTag("events", "events");
-        revalidatePath("/", "layout");
         revalidatePath("/", "page");
         revalidatePath("/search", "page");
         revalidatePath("/cities", "page");

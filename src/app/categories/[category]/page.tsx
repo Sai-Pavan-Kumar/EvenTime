@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Navbar } from "@/components/layout/Navbar";
 import { CategoryEvents } from "./CategoryEvents";
 import { unstable_cache } from "next/cache";
+import { categoryEventsTag } from "@/lib/events/eventCacheTags";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { categoriesList } from "@/features/create-event/constants";
 
@@ -79,7 +80,7 @@ export default async function CategoryPage({
       return data || [];
     },
     [`category_events_${matchedCategory.toLowerCase()}`],
-    { tags: ["events"], revalidate: 600 } // 10 minutes
+    { tags: [categoryEventsTag(matchedCategory)], revalidate: 600 } // 10 minutes
   );
 
   const publicEvents = await getCachedPublicCategoryEvents();
